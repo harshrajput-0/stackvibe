@@ -19,6 +19,55 @@ const VOID_ELEMENTS = [
   "wbr",
 ];
 
+// Self-close void elements like <input> and <img> that are missing the "/".
+//
+// We walk through each tag character by character instead of using a regex.
+// A regex like /<input[^>]*>/ stops at the FIRST ">" it finds, and that can be
+// the ">" inside an arrow function: onChange={event => ...}. Adding " /" there
+// breaks the code. Here we ignore any ">" that is inside {braces} or quotes.
+function selfCloseVoidElements(code) {
+  const tagStart = new RegExp(`<(${VOID_ELEMENTS.join("|")})(?=[\\s/>])`, "gi");
+  const fixedTags = new Set();
+  let output = "";
+  let copiedUpTo = 0;
+  let match;
+
+  while ((match = tagStart.exec(code)) !== null) {
+    let braceDepth = 0;
+    let quote = null;
+    let i = match.index + match[0].length;
+
+    for (; i < code.length; i++) {
+      const ch = code[i];
+
+      if (quote) {
+        if (ch === quote) quote = null; // string ended
+      } else if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch; // string started
+      } else if (ch === "{") {
+        braceDepth++;
+      } else if (ch === "}") {
+        braceDepth--;
+      } else if (ch === ">" && braceDepth === 0) {
+        break; // this ">" really ends the tag
+      }
+    }
+
+    if (i >= code.length) break; // tag never closed, leave it alone
+
+    if (code[i - 1] !== "/") {
+      // Not self-closed yet: add " />" in place of ">"
+      output += code.slice(copiedUpTo, i).trimEnd() + " />";
+      copiedUpTo = i + 1;
+      fixedTags.add(match[1].toLowerCase());
+    }
+    tagStart.lastIndex = i + 1;
+  }
+
+  output += code.slice(copiedUpTo);
+  return { code: output, fixedTags: [...fixedTags] };
+}
+
 // Validate and auto-fix common AI-generated code issues
 export function validateAndFixCode(code, filePath, context) {
   const warnings = [];
@@ -65,16 +114,10 @@ export function validateAndFixCode(code, filePath, context) {
   }
 
   // 4. Self-close void elements that aren't self-closed
-  for (const tag of VOID_ELEMENTS) {
-    // Match <tag ... > that is NOT already self-closed (no / before >)
-    const voidRegex = new RegExp(`<${tag}(\\s[^>]*?)?(?<!/)>`, "gi");
-    if (voidRegex.test(code)) {
-      code = code.replace(
-        new RegExp(`<${tag}(\\s[^>]*?)?(?<!/)>`, "gi"),
-        (match, attrs) => `<${tag}${attrs || ""} />`,
-      );
-      warnings.push(`${filePath}: Self-closed <${tag}> elements`);
-    }
+  const voidResult = selfCloseVoidElements(code);
+  code = voidResult.code;
+  for (const tag of voidResult.fixedTags) {
+    warnings.push(`${filePath}: Self-closed <${tag}> elements`);
   }
 
   // 5. Ensure exactly one default export exists
@@ -177,15 +220,10 @@ export function validateRevisionContent(content, filePath, op) {
   }
 
   // Self-close void elements
-  for (const tag of VOID_ELEMENTS) {
-    const voidRegex = new RegExp(`<${tag}(\\s[^>]*?)?(?<!/)>`, "gi");
-    if (voidRegex.test(content)) {
-      content = content.replace(
-        new RegExp(`<${tag}(\\s[^>]*?)?(?<!/)>`, "gi"),
-        (match, attrs) => `<${tag}${attrs || ""} />`,
-      );
-      warnings.push(`${filePath}: Self-closed <${tag}> in replacement`);
-    }
+  const voidResult = selfCloseVoidElements(content);
+  content = voidResult.code;
+  for (const tag of voidResult.fixedTags) {
+    warnings.push(`${filePath}: Self-closed <${tag}> in replacement`);
   }
 
   return { content, warnings };
