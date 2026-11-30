@@ -255,7 +255,7 @@ Operation types:
 
 CRITICAL RULES for "update" operations:
 - The "search" string must be a VERBATIM copy of the existing code (including whitespace/indentation)
-- Keep search blocks as small as possible (just the lines that change + minimal surrounding context for uniqueness)
+- The "search" string must match EXACTLY ONE place in the file. Keep it small, but if the lines you want to change look like other lines (for example several buttons with the same className), include a few surrounding lines so the match is unique. If it matches more than one place, the edit is rejected.
 - If you need to see a file's content to make changes, say so in description and I'll provide it
 - Prefer targeted search/replace over recreating entire files
 

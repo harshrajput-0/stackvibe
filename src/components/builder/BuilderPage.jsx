@@ -17,16 +17,19 @@ import { SaveChangesModal } from "./SaveChangesModal";
 
 // Custom hooks
 import { useGeneration } from "@/hooks/useGeneration";
-import { useChat } from "@/hooks/useChat";
+import { useChat, toDisplayErrorMessage } from "@/hooks/useChat";
 import { useBuilderView } from "@/hooks/useBuilderView";
 import { usePublishModal } from "@/hooks/usePublishModal";
 import { useFileEditor } from "@/hooks/useFileEditor";
+import { useSaveBeforeAction } from "@/hooks/useSaveBeforeAction";
 
 // API for loading function from backend
 import { getProjectBySlug, publishProject } from "@/api-client/projectService";
 import { retryProjectFile } from "@/api-client/generationService";
 import { PUBLIC_HOST } from "@/lib/constants";
 import { publicPath } from "@/lib/utils/publicUrl";
+import { withViewTransition } from "@/lib/utils/navigate";
+import { isBuildUnfinished } from "@/lib/utils/projectStatus";
 
 export function BuilderPage({ projectSlug }) {
   const router = useRouter();
@@ -41,6 +44,7 @@ export function BuilderPage({ projectSlug }) {
 
   const [project, setProject] = useState(null);
   const fileEditor = useFileEditor();                                                              // Manage Code tab edits, dirty tracking, and saving to the backend
+  const saveFirst = useSaveBeforeAction(fileEditor, project?._id);                                 // Ask to save unsaved edits before actions that would replace them
   const [loadError, setLoadError] = useState("");
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishError, setPublishError] = useState("");
@@ -48,6 +52,7 @@ export function BuilderPage({ projectSlug }) {
   const [isRetryingAll, setIsRetryingAll] = useState(false);
   const [retryError, setRetryError] = useState("");
   const hasStartedGeneration = useRef(false);
+  const chatPollRef = useRef(null);
 
   // Update builder with latest project data
   const applyProject = useCallback(
@@ -71,7 +76,10 @@ export function BuilderPage({ projectSlug }) {
         const data = await getProjectBySlug(projectSlug);
 
         // Update UI only if the request is still active
-        if (!cancelled) applyProject(data);
+        if (!cancelled) {
+          applyProject(data);
+          resumeScreenIfUnfinished(data);
+        }
       } catch (err) {
         if (!cancelled) setLoadError(err.message || "Failed to load project");
       }
@@ -83,6 +91,21 @@ export function BuilderPage({ projectSlug }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectSlug]);
+
+  // A project that is opened again later (for example from the dashboard) has no
+  // "?mode=generate" in the URL. If its build was interrupted (still running, hit
+  // the AI limit, or failed), start checking its progress again. The right screen
+  // then appears by itself: "building...", "AI limit reached", or "failed" with a
+  // Resume button.
+  function resumeScreenIfUnfinished(data) {
+    // A brand-new project (?mode=generate) is already handled by the effect below
+    if (isGenerating || hasStartedGeneration.current) return;
+    if (!isBuildUnfinished(data)) return;
+
+    hasStartedGeneration.current = true;
+    view.showGenerating();
+    generation.start(projectSlug, handleGenerationComplete);
+  }
 
   // Handle completed generation; show failed files if any instead of opening the code view.
   function handleGenerationComplete(finishedProject) {
@@ -99,9 +122,9 @@ export function BuilderPage({ projectSlug }) {
       chat.appendMessage({
         id: "generation-complete",
         role: "ai",
-        text: "Website generation complete! Take a look at the code — tell me what to change.",
+        text: "Website generation complete! Take a look at the preview — tell me what to change.",
       });
-      view.showCode();
+      view.showPreview();
     }
   }
 
@@ -148,6 +171,91 @@ export function BuilderPage({ projectSlug }) {
     if (updatedFiles) fileEditor.setFromServer(updatedFiles);
   }
 
+  function stopChatPoll() {
+    if (chatPollRef.current) {
+      clearInterval(chatPollRef.current);
+      chatPollRef.current = null;
+    }
+  }
+
+  // Revisions run as one long request with no progress updates, unlike
+  // initial generation (which polls). If a network/proxy in between
+  // silently drops a connection left open that long, the fetch in
+  // chat.sendMessage never resolves or rejects, and the chat is stuck on
+  // "Revising..." forever even though the server finished — the only fix
+  // was refreshing the page. While a send is in flight, poll the project
+  // in the background so the UI catches up on its own:
+  //  - version increases  -> the revision applied; sync files/messages.
+  //  - status is "failed" -> the revision errored; show that in the chat.
+  // Either way we stop waiting on the original request via
+  // chat.resolveExternally(), so a late response can't undo this.
+  function handleSendMessage() {
+    // Mirrors chat.sendMessage's own guard — if it's going to no-op, don't
+    // start a poll loop for nothing.
+    if (!chat.inputValue.trim() || chat.isSending || !projectSlug) return;
+
+    // The AI works from the SAVED files, and its answer replaces the files on
+    // screen. So if there are unsaved edits, save them first or they would be lost.
+    saveFirst.runAfterSaving(
+      sendMessageNow,
+      saveFirstOptions(
+        "Save and send",
+        "The AI works from the saved version of your project, and its changes replace what is on screen.",
+      ),
+    );
+  }
+
+  // Wording for the "save first" dialog
+  function saveFirstOptions(confirmLabel, whatHappensNext) {
+    const count = fileEditor.dirtyPaths.size;
+    return {
+      title: "Save your changes first?",
+      description: `You have unsaved edits in ${count === 1 ? "1 file" : `${count} files`}. ${whatHappensNext} Save them first so nothing is lost.`,
+      confirmLabel,
+    };
+  }
+
+  // Send the chat message to the AI (everything is saved by now)
+  function sendMessageNow() {
+    const baselineVersion = project?.version ?? 0;
+
+    chat.sendMessage(projectSlug, handleFilesUpdated);
+
+    stopChatPoll();
+    chatPollRef.current = setInterval(async () => {
+      try {
+        const data = await getProjectBySlug(projectSlug);
+
+        if (data.version > baselineVersion) {
+          stopChatPoll();
+          applyProject(data);
+          chat.resolveExternally();
+        } else if (data.status === "failed") {
+          stopChatPoll();
+          applyProject(data);
+          chat.appendMessage({
+            id: `revision-failed-${Date.now()}`,
+            role: "ai",
+            text: toDisplayErrorMessage({ message: data.error }),
+          });
+          chat.resolveExternally();
+        }
+      } catch {
+        // Transient poll failure — try again next tick, or let the
+        // original request (if it ever does return) catch this up.
+      }
+    }, 4000);
+  }
+
+  // Stop polling once nothing is waiting on it anymore (normal completion,
+  // the fallback resolving it, or an error) — and always on unmount.
+  useEffect(() => {
+    if (!chat.isSending) stopChatPoll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.isSending]);
+
+  useEffect(() => stopChatPoll, []);
+
   // Mark the project published (or re-publish after edits).
   async function handlePublish() {
     if (!project?._id || isPublishing) return;
@@ -177,14 +285,25 @@ export function BuilderPage({ projectSlug }) {
   }
 
   function handleBackToProjects() {
-    router.push("/dashboard");
+    withViewTransition(() => router.push("/dashboard"));
   }
 
   // Retry a single file that fell back to a placeholder. Runs synchronously
   // server-side (one file), so we just swap in the updated project.
-  async function handleRetryFile(path) {
+  function handleRetryFile(path) {
     if (!project?.slug || retryingPath || isRetryingAll) return;
 
+    // Retrying replaces the files on screen, so save unsaved edits first
+    saveFirst.runAfterSaving(
+      () => retryFileNow(path),
+      saveFirstOptions(
+        "Save and retry",
+        "Retrying replaces the files on screen with the saved version.",
+      ),
+    );
+  }
+
+  async function retryFileNow(path) {
     setRetryingPath(path);
     setRetryError("");
     try {
@@ -202,9 +321,20 @@ export function BuilderPage({ projectSlug }) {
 
   // Retry every failed file, one at a time (keeps the single-file retry
   // endpoint simple and gives the person a live "Retrying…" row per file).
-  async function handleRetryAllFailed() {
+  function handleRetryAllFailed() {
     if (!project?.slug || isRetryingAll || retryingPath) return;
 
+    // Retrying replaces the files on screen, so save unsaved edits first
+    saveFirst.runAfterSaving(
+      retryAllFailedNow,
+      saveFirstOptions(
+        "Save and retry",
+        "Retrying replaces the files on screen with the saved version.",
+      ),
+    );
+  }
+
+  async function retryAllFailedNow() {
     setIsRetryingAll(true);
     setRetryError("");
     let latestProject = project;
@@ -248,7 +378,7 @@ export function BuilderPage({ projectSlug }) {
           messages={chat.messages}
           inputValue={chat.inputValue}
           onInputChange={chat.setInputValue}
-          onSend={() => chat.sendMessage(projectSlug, handleFilesUpdated)}
+          onSend={handleSendMessage}
           files={fileEditor.files}
           disabled={
             view.mainView === "limit" ||
@@ -361,8 +491,11 @@ export function BuilderPage({ projectSlug }) {
         dirtyCount={fileEditor.dirtyPaths.size}
         isSaving={fileEditor.isSaving}
         saveError={fileEditor.saveError}
-        onConfirm={() => project?._id && fileEditor.save(project._id)}
-        onClose={fileEditor.closeSaveModal}
+        onConfirm={saveFirst.confirmSave}
+        onClose={saveFirst.cancel}
+        title={saveFirst.pending?.title}
+        description={saveFirst.pending?.description}
+        confirmLabel={saveFirst.pending?.confirmLabel}
       />
     </div>
   );

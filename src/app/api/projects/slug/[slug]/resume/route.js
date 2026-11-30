@@ -3,6 +3,8 @@ import { connectDB } from "@/lib/db.js";
 import { resumeGenerationBySlug } from "@/controllers/project.controller.js";
 import { HttpError } from "@/lib/httpErrors.js";
 
+export const maxDuration = 300;
+
 // Resume rate-limited generation in the background and return immediately.
 // The builder polls the project until generation finishes.
 export async function POST(req, { params }) {

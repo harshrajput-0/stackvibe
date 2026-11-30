@@ -10,6 +10,10 @@ export function SaveChangesModal({
   saveError,
   onConfirm,
   onClose,
+  // Optional wording, used when we ask to save before another action
+  title = "Save changes to project?",
+  description,
+  confirmLabel = "Save",
 }) {
   if (!isOpen) return null;
 
@@ -25,13 +29,17 @@ export function SaveChangesModal({
         <div className="flex items-start justify-between">
           <div>
             <h3 className="text-[17px] font-bold tracking-[-0.01em]">
-              Save changes to project?
+              {title}
             </h3>
             <div className="mt-1.25 text-[13px] text-(--gray-500)">
-              This updates{" "}
-              {dirtyCount === 1 ? "the file" : `all ${dirtyCount} files`} on
-              the server, so the change sticks around after a refresh.
-              Preview already reflects it either way.
+              {description ?? (
+                <>
+                  This updates{" "}
+                  {dirtyCount === 1 ? "the file" : `all ${dirtyCount} files`} on
+                  the server, so the change sticks around after a refresh.
+                  Preview already reflects it either way.
+                </>
+              )}
             </div>
           </div>
           <button
@@ -53,7 +61,7 @@ export function SaveChangesModal({
             Cancel
           </Button>
           <Button variant="primary" size="sm" loading={isSaving} onClick={onConfirm}>
-            Save
+            {confirmLabel}
           </Button>
         </div>
       </div>

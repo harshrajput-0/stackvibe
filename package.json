@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.66",
+    "@babel/parser": "^7.29.8",
     "@clerk/nextjs": "^7.9.2",
     "@codesandbox/sandpack-react": "^2.20.0",
     "ai": "^7.0.99",
