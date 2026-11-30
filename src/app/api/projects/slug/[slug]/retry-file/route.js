@@ -3,6 +3,8 @@ import { connectDB } from "@/lib/db.js";
 import { retryFileBySlug } from "@/controllers/project.controller.js";
 import { HttpError } from "@/lib/httpErrors.js";
 
+export const maxDuration = 300;
+
 // Regenerate one placeholder file synchronously and return the updated
 // project when it finishes; no polling is needed.
 export async function POST(req, { params }) {

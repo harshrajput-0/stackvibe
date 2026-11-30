@@ -21,6 +21,7 @@ import { useChat, toDisplayErrorMessage } from "@/hooks/useChat";
 import { useBuilderView } from "@/hooks/useBuilderView";
 import { usePublishModal } from "@/hooks/usePublishModal";
 import { useFileEditor } from "@/hooks/useFileEditor";
+import { useSaveBeforeAction } from "@/hooks/useSaveBeforeAction";
 
 // API for loading function from backend
 import { getProjectBySlug, publishProject } from "@/api-client/projectService";
@@ -43,6 +44,7 @@ export function BuilderPage({ projectSlug }) {
 
   const [project, setProject] = useState(null);
   const fileEditor = useFileEditor();                                                              // Manage Code tab edits, dirty tracking, and saving to the backend
+  const saveFirst = useSaveBeforeAction(fileEditor, project?._id);                                 // Ask to save unsaved edits before actions that would replace them
   const [loadError, setLoadError] = useState("");
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishError, setPublishError] = useState("");
@@ -192,6 +194,29 @@ export function BuilderPage({ projectSlug }) {
     // start a poll loop for nothing.
     if (!chat.inputValue.trim() || chat.isSending || !projectSlug) return;
 
+    // The AI works from the SAVED files, and its answer replaces the files on
+    // screen. So if there are unsaved edits, save them first or they would be lost.
+    saveFirst.runAfterSaving(
+      sendMessageNow,
+      saveFirstOptions(
+        "Save and send",
+        "The AI works from the saved version of your project, and its changes replace what is on screen.",
+      ),
+    );
+  }
+
+  // Wording for the "save first" dialog
+  function saveFirstOptions(confirmLabel, whatHappensNext) {
+    const count = fileEditor.dirtyPaths.size;
+    return {
+      title: "Save your changes first?",
+      description: `You have unsaved edits in ${count === 1 ? "1 file" : `${count} files`}. ${whatHappensNext} Save them first so nothing is lost.`,
+      confirmLabel,
+    };
+  }
+
+  // Send the chat message to the AI (everything is saved by now)
+  function sendMessageNow() {
     const baselineVersion = project?.version ?? 0;
 
     chat.sendMessage(projectSlug, handleFilesUpdated);
@@ -226,6 +251,7 @@ export function BuilderPage({ projectSlug }) {
   // the fallback resolving it, or an error) — and always on unmount.
   useEffect(() => {
     if (!chat.isSending) stopChatPoll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.isSending]);
 
   useEffect(() => stopChatPoll, []);
@@ -264,9 +290,20 @@ export function BuilderPage({ projectSlug }) {
 
   // Retry a single file that fell back to a placeholder. Runs synchronously
   // server-side (one file), so we just swap in the updated project.
-  async function handleRetryFile(path) {
+  function handleRetryFile(path) {
     if (!project?.slug || retryingPath || isRetryingAll) return;
 
+    // Retrying replaces the files on screen, so save unsaved edits first
+    saveFirst.runAfterSaving(
+      () => retryFileNow(path),
+      saveFirstOptions(
+        "Save and retry",
+        "Retrying replaces the files on screen with the saved version.",
+      ),
+    );
+  }
+
+  async function retryFileNow(path) {
     setRetryingPath(path);
     setRetryError("");
     try {
@@ -284,9 +321,20 @@ export function BuilderPage({ projectSlug }) {
 
   // Retry every failed file, one at a time (keeps the single-file retry
   // endpoint simple and gives the person a live "Retrying…" row per file).
-  async function handleRetryAllFailed() {
+  function handleRetryAllFailed() {
     if (!project?.slug || isRetryingAll || retryingPath) return;
 
+    // Retrying replaces the files on screen, so save unsaved edits first
+    saveFirst.runAfterSaving(
+      retryAllFailedNow,
+      saveFirstOptions(
+        "Save and retry",
+        "Retrying replaces the files on screen with the saved version.",
+      ),
+    );
+  }
+
+  async function retryAllFailedNow() {
     setIsRetryingAll(true);
     setRetryError("");
     let latestProject = project;
@@ -443,8 +491,11 @@ export function BuilderPage({ projectSlug }) {
         dirtyCount={fileEditor.dirtyPaths.size}
         isSaving={fileEditor.isSaving}
         saveError={fileEditor.saveError}
-        onConfirm={() => project?._id && fileEditor.save(project._id)}
-        onClose={fileEditor.closeSaveModal}
+        onConfirm={saveFirst.confirmSave}
+        onClose={saveFirst.cancel}
+        title={saveFirst.pending?.title}
+        description={saveFirst.pending?.description}
+        confirmLabel={saveFirst.pending?.confirmLabel}
       />
     </div>
   );

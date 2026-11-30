@@ -3,6 +3,9 @@
 import { getProjectBySlug } from "./projectService";
 
 const POLL_INTERVAL_MS = 1500;
+// A single failed check (a network blip, a slow server) should not stop the
+// progress screen. Only give up after this many failed checks in a row.
+const MAX_CONSECUTIVE_FAILURES = 5;
 // As long as the project has one of these statuses, we keep checking
 // the backend for updates.
 const ACTIVE_STATUSES = ["pending", "generating"];
@@ -11,6 +14,7 @@ const ACTIVE_STATUSES = ["pending", "generating"];
 export function pollProjectGeneration(slug, { onUpdate, onComplete, onLimit, onError }) {
   let cancelled = false;
   let timeoutId; //    Stores the ID returned by setTimeout().
+  let failedChecksInARow = 0;
 
   // Performs one project status check.
   async function tick() {
@@ -19,6 +23,7 @@ export function pollProjectGeneration(slug, { onUpdate, onComplete, onLimit, onE
     try {
       const project = await getProjectBySlug(slug);
       if (cancelled) return;
+      failedChecksInARow = 0; // this check worked, so start counting again
 
       // Send the latest project data to the caller
       onUpdate?.(project);
@@ -51,7 +56,15 @@ export function pollProjectGeneration(slug, { onUpdate, onComplete, onLimit, onE
         onComplete?.(project);
       }
     } catch (error) {
-      if (!cancelled) onError?.(error);
+      if (cancelled) return;
+
+      failedChecksInARow += 1;
+      if (failedChecksInARow < MAX_CONSECUTIVE_FAILURES) {
+        // Try again a little later; the build keeps running on the server anyway.
+        timeoutId = setTimeout(tick, POLL_INTERVAL_MS * 2);
+      } else {
+        onError?.(error);
+      }
     }
   }
 

@@ -3,6 +3,8 @@ import { connectDB } from "@/lib/db";
 import { chatOnProject } from "@/controllers/project.controller";
 import { HttpError } from "@/lib/httpErrors";
 
+export const maxDuration = 300;
+
 export async function POST(req, { params }) {
   try {
     await connectDB();

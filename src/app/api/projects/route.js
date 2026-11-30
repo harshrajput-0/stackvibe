@@ -6,6 +6,8 @@ import {
 } from "@/controllers/project.controller.js";
 import { HttpError } from "@/lib/httpErrors.js";
 
+export const maxDuration = 300;
+
 export async function GET() {
   try {
     await connectDB();

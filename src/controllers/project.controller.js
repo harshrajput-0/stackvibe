@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { after } from "next/server";
 import Project from "@/models/project.model.js";
 import { slugify } from "@/lib/utils/slugify.js";
 import { getOwnerHandle } from "@/lib/utils/ownerHandle.js";
@@ -106,15 +107,18 @@ const project = await Project.create({
   error: null,
 });
 
-  // Kick off generation in the background 
+  // Kick off generation in the background.
   //
-  //
-  runBackgroundGeneration(project._id.toString(), prompt).catch((err) => {
-    console.error(
-      `[Assistant] Unable to generate the project ${project._id}:`,
-      err,
-    );
-  });
+  // after() runs the job once the response has been sent, and on Vercel it keeps
+  // this function alive until the job is finished. Without it the job can be
+  // stopped the moment the response goes out. The longest it may run is set by
+  // `maxDuration` in the API route file (300 seconds).
+  const projectId = project._id.toString();
+  after(() =>
+    runBackgroundGeneration(projectId, prompt).catch((err) => {
+      console.error(`[Assistant] Unable to generate the project ${projectId}:`, err);
+    }),
+  );
 
   return {
     _id: project._id,
@@ -282,6 +286,54 @@ async function markGenerationFailed(projectId, error) {
   })
 }
 
+// How long a project may say "building" without ANY saved progress before we
+// decide the server stopped working on it (for example, it was shut down).
+// Every file that starts or finishes refreshes `updatedAt`, and the API routes
+// may run for at most 300 seconds (`maxDuration`), so 6 minutes of silence
+// means the run is dead.
+const STALE_RUN_MS = 6 * 60 * 1000;
+const STALE_RUN_MESSAGE =
+  "The build was interrupted before it finished. Resume to continue from the files that were already saved.";
+
+// If a build died halfway, mark it as "failed" so the builder shows a Resume
+// button instead of waiting forever. Returns the up-to-date project.
+async function failIfRunIsStale(project) {
+  const isBuilding =
+    project.status === "pending" || project.status === "generating";
+  const quietForMs = Date.now() - new Date(project.updatedAt).getTime();
+
+  if (!isBuilding || !(quietForMs >= STALE_RUN_MS)) {
+    return project;
+  }
+
+  // The filter is part of the update, so this only changes the project if it is
+  // STILL building and STILL silent. A run that is alive can never be overwritten.
+  const stopped = await Project.findOneAndUpdate(
+    {
+      _id: project._id,
+      status: { $in: ["pending", "generating"] },
+      updatedAt: { $lt: new Date(Date.now() - STALE_RUN_MS) },
+    },
+    {
+      status: "failed",
+      currentFile: null,
+      error: STALE_RUN_MESSAGE,
+      $push: {
+        messages: {
+          role: "assistant",
+          content: STALE_RUN_MESSAGE,
+          timestamp: new Date(),
+        },
+      },
+    },
+    { returnDocument: "after" },
+  );
+
+  // null means progress was saved in the meantime (or another request already
+  // handled it), so read the latest version instead.
+  return stopped || (await Project.findById(project._id)) || project;
+}
+
 // Background AI generation job
 export async function runBackgroundGeneration(projectId, prompt) {
   try {
@@ -355,31 +407,46 @@ export async function runBackgroundResume(projectId, prompt) {
 export async function resumeGenerationBySlug(slug, userId) {
   requireUser(userId);
 
-  const project = await Project.findOne({ slug, owner: userId });
+  let project = await Project.findOne({ slug, owner: userId });
   if (!project) {
     throw new HttpError(404, "Project not found");
   }
+
+  // A build that silently died still says "generating". Treat it as failed so it can be resumed.
+  project = await failIfRunIsStale(project);
 
   // "limit" = rate-limited partway through, resumes the remaining files.
   // "failed" = the run threw outright (often the same underlying cause,
   // just not always classified as a rate limit) — runBackgroundResume
   // already restarts cleanly from scratch when there's no saved plan, so
   // it's safe to retry from here too.
-  if (project.status !== "limit" && project.status !== "failed") {
+  const nextStatus =
+    (project.filesPlanned || []).length > 0 ? "generating" : "pending";
+
+  // Change the status ONLY if it is still "limit" or "failed". This is a single
+  // database step, so if two requests arrive together (a double-click, or two
+  // tabs) only one of them wins and starts the job.
+  const resumed = await Project.findOneAndUpdate(
+    { _id: project._id, status: { $in: ["limit", "failed"] } },
+    { status: nextStatus },
+    { returnDocument: "after" },
+  );
+  if (!resumed) {
     throw new HttpError(
       400,
       "This project isn't waiting on the AI limit or a failed build.",
     );
   }
 
-  project.status = (project.filesPlanned || []).length > 0 ? "generating" : "pending";
-  await project.save();
+  const projectId = resumed._id.toString();
+  const prompt = resumed.description;
+  after(() =>
+    runBackgroundResume(projectId, prompt).catch((err) => {
+      console.error(`[Assistant] Unable to resume generation for project ${projectId}:`, err);
+    }),
+  );
 
-  runBackgroundResume(project._id.toString(), project.description).catch((err) => {
-    console.error(`[Assistant] Unable to resume generation for project ${project._id}:`, err);
-  });
-
-  return serializeProject(project);
+  return serializeProject(resumed);
 }
 
 // Regenerate a single placeholder file and return the updated project immediately.
@@ -513,6 +580,9 @@ export async function getProjectBySlug(slug, userId) {
     throw new HttpError(404, "Project not found");
   }
 
+  // If a build died halfway, mark it as failed so the builder offers "Resume".
+  project = await failIfRunIsStale(project);
+
   // Older projects don't have a public prefix yet — add it once.
   if (!project.ownerHandle) {
     await ensureOwnerHandle(userId);
@@ -539,7 +609,9 @@ export async function deleteProject(id, userId) {
   return { _id: id };
 }
 
-// Overwrite a project's files
+// Overwrite ALL of a project's files with the ones given.
+// NOTE: the builder no longer uses this. It replaces every file, so a stale
+// browser copy could undo newer changes. Use saveProjectFileEdits() below instead.
 export async function updateProjectFiles(id, userId, files) {
   requireUser(userId);
 
@@ -573,6 +645,103 @@ export async function updateProjectFiles(id, userId, files) {
     version: project.version,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
+  };
+}
+
+// Limits for one save request
+const MAX_FILES_PER_SAVE = 100;
+const MAX_FILE_CHARS = 500_000;
+
+// Save edits to SOME of a project's files. Only the files you send are changed.
+// Every other file, including anything the AI or another tab changed in the
+// meantime, is left exactly as it is. Saving a file also takes it off the
+// "failed files" list, because you have fixed it by hand.
+export async function saveProjectFileEdits(id, userId, files) {
+  requireUser(userId);
+
+  if (!mongoose.isValidObjectId(id)) {
+    throw new HttpError(404, "Project not found");
+  }
+  if (!files || typeof files !== "object" || Array.isArray(files)) {
+    throw new HttpError(400, "Files object is required");
+  }
+
+  const entries = Object.entries(files);
+  if (entries.length === 0) {
+    throw new HttpError(400, "There are no changed files to save");
+  }
+  if (entries.length > MAX_FILES_PER_SAVE) {
+    throw new HttpError(400, `You can save at most ${MAX_FILES_PER_SAVE} files at once`);
+  }
+  for (const [path, content] of entries) {
+    if (typeof content !== "string") {
+      throw new HttpError(400, `The content of ${path} must be text`);
+    }
+    if (content.length > MAX_FILE_CHARS) {
+      throw new HttpError(400, `${path} is too large to save`);
+    }
+  }
+
+  // The editor can only change files that already exist, so refuse unknown paths.
+  const existing = await Project.findOne({ _id: id, owner: userId }, { files: 1 }).lean();
+  if (!existing) {
+    throw new HttpError(404, "Project not found");
+  }
+  const knownPaths = new Set(Object.keys(existing.files || {}));
+  const missing = entries
+    .map(([path]) => path)
+    .filter((path) => path.startsWith("$") || !knownPaths.has(path));
+  if (missing.length > 0) {
+    throw new HttpError(
+      409,
+      `These files no longer exist in the project: ${missing.join(", ")}. Reload the page and try again.`,
+    );
+  }
+
+  // Add each edited file to the files map, one $setField per file. File paths
+  // contain dots, so a normal $set would treat them as nested fields.
+  // $literal makes sure text that starts with "$" is saved as plain text.
+  let filesExpression = { $ifNull: ["$files", {}] };
+  for (const [path, content] of entries) {
+    filesExpression = {
+      $setField: {
+        field: path,
+        input: filesExpression,
+        value: { content: { $literal: content }, hash: hashContent(content) },
+      },
+    };
+  }
+
+  const paths = entries.map(([path]) => path);
+
+  const updated = await Project.findOneAndUpdate(
+    { _id: id, owner: userId },
+    [
+      {
+        $set: {
+          files: filesExpression,
+          // Take the saved files off the "failed files" list
+          filesFailed: {
+            $filter: {
+              input: { $ifNull: ["$filesFailed", []] },
+              cond: { $not: [{ $in: ["$$this", paths] }] },
+            },
+          },
+        },
+      },
+    ],
+    { updatePipeline: true, returnDocument: "after" },
+  );
+
+  if (!updated) {
+    throw new HttpError(404, "Project not found");
+  }
+
+  return {
+    _id: updated._id,
+    version: updated.version,
+    updatedAt: updated.updatedAt,
+    saved: paths,
   };
 }
 

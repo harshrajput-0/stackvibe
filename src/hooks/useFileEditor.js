@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { updateProjectFiles } from "@/api-client/projectService";
+import { saveProjectFiles } from "@/api-client/projectService";
 
 /**
  * Manages the Code tab's editable files.
@@ -77,20 +77,30 @@ export function useFileEditor() {
     setIsSaveModalOpen(false);
   }, [isSaving]);
 
-  // Persist the edits. The backend's PUT /api/projects/:id replaces the
-  // *entire* files map it's given (it doesn't merge), so this always
-  // sends the full current `files` — not just the dirty subset — or
-  // every untouched file would be wiped out. "All modified files get
-  // saved" still holds: they're the ones actually different inside that
-  // full map.
+  // Persist the edits. Only the files that were actually changed are sent
+  // (PATCH /api/projects/:id/files), and the server changes only those. Files
+  // you did not touch can never be overwritten by an out-of-date copy here.
   const save = useCallback(
     async (projectId) => {
+      // Collect just the edited files
+      const changedFiles = {};
+      for (const path of dirtyPaths) {
+        changedFiles[path] = files[path];
+      }
+
+      // Nothing to save, so there is nothing to send
+      if (Object.keys(changedFiles).length === 0) {
+        setIsSaveModalOpen(false);
+        return true;
+      }
+
       setIsSaving(true);
       setSaveError("");
 
       try {
-        await updateProjectFiles(projectId, files);
-        setSaved(files);
+        await saveProjectFiles(projectId, changedFiles);
+        // These files are now saved on the server
+        setSaved((previous) => ({ ...previous, ...changedFiles }));
         setDirtyPaths(new Set());
         setIsSaveModalOpen(false);
         return true;
@@ -101,7 +111,7 @@ export function useFileEditor() {
         setIsSaving(false);
       }
     },
-    [files],
+    [files, dirtyPaths],
   );
 
   return {
