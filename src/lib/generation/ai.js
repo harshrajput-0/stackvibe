@@ -9,6 +9,7 @@ import {
 import { buildFileCodeSystem, FILE_PLAN_SYSTEM, REVISE_SYSTEM } from "./prompt.js";
 import { normalizeContent } from "./contentNormalizer.js";
 import { validateAndFixCode, validateRevisionContent, findUnresolvedImports } from "./codeValidator.js";
+import { findSyntaxError } from "./syntaxCheck.js";
 
 // ----------------------- OpenRouter Model Client Setup --------
 const MODEL = process.env.OPENROUTER_MODEL || "openrouter/free";
@@ -140,6 +141,9 @@ async function generateObjectWithRetry(options, { retries = 2, label = "generate
   throw lastError;
 }
 
+// If the AI's code has a syntax error we ask once more, telling it what was wrong.
+const MAX_SYNTAX_ATTEMPTS = 2;
+
 export async function generateSingleFile(
   file,
   allFiles,
@@ -158,51 +162,78 @@ Purpose: ${file.description}
 
   console.log(`[AI] Creating file: ${file.path}...`);
 
-  // Ask AI to generate structured data
-  let object;
-  try {
-    ({ object } = await generateObject({
-      model,
-      schema: FileCodeSchema,
-      system,
-      prompt: userMessage,
-      maxRetries: 2,
-    }));
-  } catch (error) {
-    throw enrichApiCallError(error, `AI:${file.path}`);
-  }
+  let syntaxProblem = null;
 
-  // Extract and normalize the generated code
-  let code = normalizeContent(object.code);
+  for (let attempt = 1; attempt <= MAX_SYNTAX_ATTEMPTS; attempt++) {
+    // On a second attempt, tell the AI exactly what was wrong with its last answer
+    const message = syntaxProblem
+      ? `${userMessage}
+Your previous answer for this file had a syntax error: ${syntaxProblem}
+Write the complete file again and make sure the syntax is valid.
+`
+      : userMessage;
 
-  if (code.trim().length === 0) {
-    throw new Error("Generated code is empty after normalization");
-  }
+    // Ask AI to generate structured data
+    let object;
+    try {
+      ({ object } = await generateObject({
+        model,
+        schema: FileCodeSchema,
+        system,
+        prompt: message,
+        maxRetries: 2,
+      }));
+    } catch (error) {
+      throw enrichApiCallError(error, `AI:${file.path}`);
+    }
 
-  // VALIDATE CODE POST GENERATION
-  const validation = validateAndFixCode(code, file.path, {
-    allPlannedFiles: allFiles,
-  });
+    // Extract and normalize the generated code
+    let code = normalizeContent(object.code);
 
-  // Use validator's final version of code
-  code = validation.code;
+    if (code.trim().length === 0) {
+      throw new Error("Generated code is empty after normalization");
+    }
 
-  // Log any adjustments the validator made
-  if (validation.warnings.length > 0) {
-    console.log(
-      `[Validator] Code adjustments for ${file.path}:\n  - ${validation.warnings.join(
-        "\n  - ",
-      )}`,
+    // VALIDATE CODE POST GENERATION
+    const validation = validateAndFixCode(code, file.path, {
+      allPlannedFiles: allFiles,
+    });
+
+    // Use validator's final version of code
+    code = validation.code;
+
+    // Log any adjustments the validator made
+    if (validation.warnings.length > 0) {
+      console.log(
+        `[Validator] Code adjustments for ${file.path}:\n  - ${validation.warnings.join(
+          "\n  - ",
+        )}`,
+      );
+    }
+
+    // SAFETY CHECK: is the code valid JavaScript? (CSS files are skipped)
+    syntaxProblem = findSyntaxError(code, file.path);
+
+    if (!syntaxProblem) {
+      console.log(`[Assistant] Created file: ${file.path} (${code.length} chars)`);
+
+      // Return generated file
+      return {
+        path: file.path,
+        code,
+      };
+    }
+
+    console.warn(
+      `[Syntax] ${file.path} has a syntax error (attempt ${attempt}/${MAX_SYNTAX_ATTEMPTS}): ${syntaxProblem}`,
     );
   }
 
-  console.log(`[Assistant] Created file: ${file.path} (${code.length} chars)`);
-
-  // Return generated file
-  return {
-    path: file.path,
-    code,
-  };
+  // Still broken after the retry. Throwing here lets the normal "retry failed
+  // files" flow handle it, instead of saving code that would break the preview.
+  throw new Error(
+    `The generated code for ${file.path} has a syntax error (${syntaxProblem})`,
+  );
 }
 // Generate pending files with retries, shared by fresh builds and resumes.
 // Stops immediately on rate limits so remaining files can be resumed later.
@@ -603,15 +634,10 @@ export async function reviseProject(
         op.content = normalizeContent(op.content);
       }
 
-      // Normalize code that should be searched for during revision/update operation
-      if (op.search) {
-        op.search = normalizeContent(op.search);
-      }
-
-      // Normalize the replacement code after revision/update operation
-      if (op.replace) {
-        op.replace = normalizeContent(op.replace);
-      }
+      // NOTE: the "search" and "replace" text of an update is NOT cleaned up here.
+      // A short snippet can legitimately contain "\n" (for example text.split("\n")),
+      // and cleaning it by mistake would stop it from matching the file.
+      // diff.js uses the text as written first, and only cleans it up if needed.
 
       // VALIDATE CREATE OPERATION
       if (op.op === "create" && op.content) {

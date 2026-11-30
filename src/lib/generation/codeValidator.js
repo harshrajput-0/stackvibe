@@ -26,7 +26,9 @@ const VOID_ELEMENTS = [
 // the ">" inside an arrow function: onChange={event => ...}. Adding " /" there
 // breaks the code. Here we ignore any ">" that is inside {braces} or quotes.
 function selfCloseVoidElements(code) {
-  const tagStart = new RegExp(`<(${VOID_ELEMENTS.join("|")})(?=[\\s/>])`, "gi");
+  // No "i" flag on purpose: only lowercase <input>/<img>/<link> are HTML tags.
+  // A custom component like <Link>...</Link> or <Input> must be left alone.
+  const tagStart = new RegExp(`<(${VOID_ELEMENTS.join("|")})(?=[\\s/>])`, "g");
   const fixedTags = new Set();
   let output = "";
   let copiedUpTo = 0;
@@ -53,7 +55,11 @@ function selfCloseVoidElements(code) {
       }
     }
 
-    if (i >= code.length) break; // tag never closed, leave it alone
+    if (i >= code.length) {
+      // This tag never closed. Skip just this one and keep checking the rest.
+      tagStart.lastIndex = match.index + match[0].length;
+      continue;
+    }
 
     if (code[i - 1] !== "/") {
       // Not self-closed yet: add " />" in place of ">"
@@ -68,6 +74,21 @@ function selfCloseVoidElements(code) {
   return { code: output, fixedTags: [...fixedTags] };
 }
 
+// Remove a ```language ... ``` wrapper that some models put around code.
+// Works with any language label (```jsx, ```typescript, ...) and with blank
+// lines before the opening fence or after the closing one.
+function stripCodeFences(code) {
+  const trimmed = code.trim();
+  const opening = /^```[\w+-]*[ \t]*\r?\n/; // ``` or ```jsx at the very start
+  const closing = /\r?\n[ \t]*```$/; // ``` on the last line
+
+  const hadFence = opening.test(trimmed) || closing.test(trimmed);
+  if (!hadFence) {
+    return { code, stripped: false };
+  }
+  return { code: trimmed.replace(opening, "").replace(closing, ""), stripped: true };
+}
+
 // Validate and auto-fix common AI-generated code issues
 export function validateAndFixCode(code, filePath, context) {
   const warnings = [];
@@ -75,17 +96,11 @@ export function validateAndFixCode(code, filePath, context) {
   const isJS = filePath.endsWith(".js") || filePath.endsWith(".jsx");
 
   // 1. Strip markdown code fences that some models wrap around code
-  const fencePattern =
-    /^```(?:jsx?|javascript|css|html|tsx?|react)?\s*\n([\s\S]*?)\n```\s*$/;
-  const fenceMatch = code.match(fencePattern);
-  if (fenceMatch) {
-    code = fenceMatch[1];
+  const fenceResult = stripCodeFences(code);
+  if (fenceResult.stripped) {
+    code = fenceResult.code;
     warnings.push(`${filePath}: Stripped markdown code fences`);
   }
-
-  // Also handle cases where fences appear at the very start/end with other content
-  code = code.replace(/^```(?:jsx?|javascript|css|html|tsx?|react)?\s*\n/, "");
-  code = code.replace(/\n```\s*$/, "");
 
   if (isCSS) {
     // CSS-specific fixes — minimal, just trim and return
@@ -121,8 +136,12 @@ export function validateAndFixCode(code, filePath, context) {
   }
 
   // 5. Ensure exactly one default export exists
-  const defaultExportCount = (code.match(/export\s+default\s+/g) || []).length;
-  if (defaultExportCount === 0 && !filePath.endsWith(".css")) {
+  // A default export can be written two ways:
+  //   export default App;        or        export { App as default };
+  const hasDefaultExport =
+    /export\s+default\s+/.test(code) ||
+    /export\s*\{[^}]*\bas\s+default\b[^}]*\}/.test(code);
+  if (!hasDefaultExport && !filePath.endsWith(".css")) {
     // Try to find the main function/component and add default export
     const funcMatch = code.match(/^function\s+([A-Z]\w*)\s*\(/m);
     const constMatch = code.match(/^const\s+([A-Z]\w*)\s*=\s*(?:\(|function)/m);
@@ -164,19 +183,28 @@ export function validateAndFixCode(code, filePath, context) {
     return " =";
   });
 
-  // Remove simple type annotations from function parameters like (props: any)
-  // But be careful not to break destructured defaults like { name = 'default' }
-  code = code.replace(
-    /(\([^)]*?)\s*:\s*(?:string|number|boolean|any|object|void)\s*([,)])/g,
-    (match, before, after) => {
-      warnings.push(`${filePath}: Removed TypeScript type annotation`);
-      return `${before}${after}`;
-    },
-  );
+  // Remove simple type annotations from a function's parameter list, like
+  //   function Header(props: any) {      or      (a: number, b: number) =>
+  // We only touch parentheses that contain NOTHING except "name: type" pairs AND
+  // are followed by "{" or "=>". That way normal code (like the ternary
+  // `isNew ? 'new' : number`) and page text like "(default: any)" never change.
+  const typedParams =
+    /\(\s*((?:[A-Za-z_$][\w$]*\s*:\s*(?:string|number|boolean|any|object|void)\b\s*(?:,\s*)?)+)\)(?=\s*(?:\{|=>))/g;
+  code = code.replace(typedParams, (match, params) => {
+    const names = params
+      .split(",")
+      .map((part) => part.split(":")[0].trim())
+      .filter(Boolean);
+    warnings.push(`${filePath}: Removed TypeScript type annotation`);
+    return `(${names.join(", ")})`;
+  });
 
   // 8. Ensure React import exists if JSX is used
   const hasJSX = /<[A-Za-z]/.test(code);
-  const hasReactImport = /import\s+React/.test(code);
+  // React can be imported two ways:
+  //   import React from 'react';        or        import * as React from 'react';
+  const hasReactImport =
+    /import\s+React\b/.test(code) || /import\s+\*\s+as\s+React\b/.test(code);
   if (hasJSX && !hasReactImport) {
     code = `import React from 'react';\n${code}`;
     warnings.push(`${filePath}: Added missing React import`);

@@ -773,6 +773,16 @@ async function reviseAndSave(project, prompt) {
       console.log(`[Diff] Error applying operations:`, errors);
     }
 
+    // What the person reads in the chat. If something could not be applied, say
+    // so. Otherwise the AI's cheerful description would hide the problem.
+    let reply = result.description;
+    if (errors.length > 0) {
+      reply =
+        applied.length > 0
+          ? `${result.description}\n\nSome changes couldn't be applied: ${errors.join("; ")}`
+          : `I couldn't apply that change, so nothing was saved: ${errors.join("; ")}`;
+    }
+
     // Update project in DB
     project.files = updatedFiles;
     project.markModified("files");
@@ -780,11 +790,7 @@ async function reviseAndSave(project, prompt) {
     project.status = "completed";
     project.messages.push({
       role: "assistant",
-      content:
-        result.description +
-        (errors.length > 0
-          ? `\n\nSome operations failed: ${errors.join(", ")}`
-          : ""),
+      content: reply,
       timestamp: new Date(),
     });
 
@@ -807,7 +813,7 @@ async function reviseAndSave(project, prompt) {
       status: project.status,
       applied,
       errors,
-      aiDescription: result.description,
+      aiDescription: reply,
     };
   } catch (error) {
     console.error(`[AI Revision Error] ${error.message}`);

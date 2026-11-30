@@ -28,6 +28,7 @@ import { retryProjectFile } from "@/api-client/generationService";
 import { PUBLIC_HOST } from "@/lib/constants";
 import { publicPath } from "@/lib/utils/publicUrl";
 import { withViewTransition } from "@/lib/utils/navigate";
+import { isBuildUnfinished } from "@/lib/utils/projectStatus";
 
 export function BuilderPage({ projectSlug }) {
   const router = useRouter();
@@ -73,7 +74,10 @@ export function BuilderPage({ projectSlug }) {
         const data = await getProjectBySlug(projectSlug);
 
         // Update UI only if the request is still active
-        if (!cancelled) applyProject(data);
+        if (!cancelled) {
+          applyProject(data);
+          resumeScreenIfUnfinished(data);
+        }
       } catch (err) {
         if (!cancelled) setLoadError(err.message || "Failed to load project");
       }
@@ -85,6 +89,21 @@ export function BuilderPage({ projectSlug }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectSlug]);
+
+  // A project that is opened again later (for example from the dashboard) has no
+  // "?mode=generate" in the URL. If its build was interrupted (still running, hit
+  // the AI limit, or failed), start checking its progress again. The right screen
+  // then appears by itself: "building...", "AI limit reached", or "failed" with a
+  // Resume button.
+  function resumeScreenIfUnfinished(data) {
+    // A brand-new project (?mode=generate) is already handled by the effect below
+    if (isGenerating || hasStartedGeneration.current) return;
+    if (!isBuildUnfinished(data)) return;
+
+    hasStartedGeneration.current = true;
+    view.showGenerating();
+    generation.start(projectSlug, handleGenerationComplete);
+  }
 
   // Handle completed generation; show failed files if any instead of opening the code view.
   function handleGenerationComplete(finishedProject) {
@@ -207,7 +226,6 @@ export function BuilderPage({ projectSlug }) {
   // the fallback resolving it, or an error) — and always on unmount.
   useEffect(() => {
     if (!chat.isSending) stopChatPoll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.isSending]);
 
   useEffect(() => stopChatPoll, []);
