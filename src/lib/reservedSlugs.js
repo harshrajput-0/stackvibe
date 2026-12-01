@@ -13,6 +13,7 @@ const RESERVED_SLUGS = new Set([
 
   // Pages we'll probably add later
   "about",
+  "developer",
   "admin",
   "blog",
   "contact",
