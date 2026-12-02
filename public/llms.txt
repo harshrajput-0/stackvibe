@@ -18,4 +18,4 @@ StackVibe is built by one developer (Harsh Rajput) to learn how AI code generati
 
 ## Source
 
-- [GitHub repository](https://github.com/harshrajput-0/stackvibe-development): The open source code and setup steps
+- [GitHub repository](https://github.com/harshrajput-0/stackvibe): The open source code and setup steps

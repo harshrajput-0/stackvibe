@@ -104,8 +104,8 @@ stackvibe/
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/harshrajput-0/stackvibe-development.git
-   cd stackvibe-development
+   git clone https://github.com/harshrajput-0/stackvibe.git
+   cd stackvibe
    ```
 
 2. **Install dependencies:**
