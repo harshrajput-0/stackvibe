@@ -1,16 +1,27 @@
-import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  // Don't tell everyone we use Next.js
+  poweredByHeader: false,
 
-const eslintConfig = defineConfig([
-  ...nextVitals,
-  // Override default ignores of eslint-config-next.
-  globalIgnores([
-    // Default ignores of eslint-config-next:
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-  ]),
-]);
+  images: {
+    // Smaller modern formats, cached for a year
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 31536000,
+  },
 
-export default eslintConfig;
+  // Basic safe headers (these help the Lighthouse "Best practices" score)
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
+    ];
+  },
+};
+
+export default nextConfig;

@@ -1,0 +1,21 @@
+# StackVibe
+
+> StackVibe is a small learning project where you describe a website in plain words and an AI writes, previews and publishes it. It runs on a free model through OpenRouter, so usage has limits. It is not a commercial product.
+
+StackVibe is built by one developer (Harsh Rajput) to learn how AI code generation works. Generated files are saved as they finish, so when the free model's limit is hit you can resume later.
+
+## Pages
+
+- [Home](https://stackvibe.vercel.app/): What StackVibe does, how it works, examples and FAQ
+- [About](https://stackvibe.vercel.app/about): Why the project exists and what to expect from it
+- [Developer](https://stackvibe.vercel.app/developer): Tech stack, how a prompt becomes a site, and how to run it locally
+
+## Examples
+
+- [Coffee shop](https://stackvibe.vercel.app/e633c8ff/coffee-shop): A café site with story, menu, hours and visit sections
+- [Dark portfolio](https://stackvibe.vercel.app/e633c8ff/dark-portfolio-with-projects): A developer portfolio with projects, skills and contact
+- [To-do app](https://stackvibe.vercel.app/e633c8ff/todo-app): A daily planner to add, tick, edit and clear tasks
+
+## Source
+
+- [GitHub repository](https://github.com/harshrajput-0/stackvibe): The open source code and setup steps

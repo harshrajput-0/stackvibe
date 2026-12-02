@@ -179,7 +179,7 @@ export function PromptDemo({
             <i className="size-1.75 rounded-full bg-(--dotr)" /> 
             <i className="size-1.75 rounded-full bg-(--doty)" />
             <i className="size-1.75 rounded-full bg-(--dotg)" />
-            <span className="ml-2.5 font-(family-name:--mono) text-[11px] text-(--gray-500)">
+            <span className="ml-2.5 font-(family-name:--mono) text-[11px] text-(--gray-700)">
               {example.url}
             </span>
           </div>
@@ -241,7 +241,7 @@ export function PromptDemo({
                       <strong className="text-[15px] tracking-[-0.02em]">
                         {tile.title}
                       </strong>
-                      <span className="mt-0.5 text-[11.5px] text-(--gray-500)">
+                      <span className="mt-0.5 text-[11.5px] text-(--gray-700)">
                         {tile.meta}
                       </span>
                     </>
@@ -268,7 +268,7 @@ export function PromptDemo({
           aria-label="Try an example"
           className="mt-4.5 flex flex-wrap items-center gap-2"
         >
-          <span className="mr-1 text-[13px] text-(--gray-500)">
+          <span className="mr-1 text-[13px] text-(--gray-400)">
             Try an example
           </span>
           {examples.map((item, index) => (

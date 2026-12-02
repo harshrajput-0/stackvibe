@@ -4,10 +4,14 @@ import { PromptDemo } from "@/components/shared/PromptDemo";
 export const Hero = () => {
   return (
     <Container
-      as="main"
-      className="grid flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] items-center gap-16 pt-4 pb-8 max-[900px]:grid-cols-1 max-[900px]:gap-11 max-[900px]:pt-6 max-[900px]:pb-12"
+      as="section"
+      className="grid min-h-[calc(100svh-4.25rem)] grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] items-center gap-16 py-10 max-[900px]:grid-cols-1 max-[900px]:gap-11"
     >
-      <div> 
+      <div>
+        <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1 text-xs text-(--gray-400)" style={{ fontFamily: "var(--mono)" }}>
+          <span className="size-1.5 rounded-full bg-(--doty)" />
+          Learning project · free to try
+        </span>
         <h1 className="max-w-135 text-[clamp(38px,5vw,60px)] leading-[1.04] font-extrabold tracking-[-0.035em]">
           Build your ideas on the web.
         </h1>
@@ -24,7 +28,7 @@ export const Hero = () => {
             Sign in
           </Button>
         </div>
-        <p className="mt-3.5 text-[13px] text-(--gray-500)">
+        <p className="mt-3.5 text-[13px] text-(--gray-400)">
           Free to start. No card needed.
         </p>
       </div>
