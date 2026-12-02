@@ -5,7 +5,7 @@ import { SiteShell, PageTag, PageTitle, Block, Card } from "./SiteShell";
 const MONO = { fontFamily: "var(--mono)" };
 
 const SETUP_COMMANDS = `git clone ${GITHUB_URL}
-cd stackvibe-development
+cd stackvib
 npm install
 cp env.example .env.local   # add your keys
 npm run dev`;
@@ -76,11 +76,11 @@ resume   continue from last file`}
         </div>
       </Block>
 
-      <Block title="Run it yourself" text="The code is open. You’ll need your own free OpenRouter key.">
+      {/* <Block title="Run it yourself" text="The code is open. You’ll need your own free OpenRouter key.">
         <pre className="overflow-x-auto rounded-xl border border-white/8 bg-white/4 p-4 text-[13px] leading-7 text-(--gray-400)" style={MONO}>
           {SETUP_COMMANDS}
         </pre>
-      </Block>
+      </Block> */}
 
       <Block title="Found a bug?" text="Open an issue on GitHub. Feedback helps me learn.">
         <Button variant="secondary" href={`${GITHUB_URL}/issues`} target="_blank" rel="noopener noreferrer">

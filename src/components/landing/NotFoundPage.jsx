@@ -26,14 +26,12 @@ export const NotFoundPage = () => {
             Error 404
           </span>
 
-          {/* Big outlined 404 */}
+          {/* Big outlined 404 (drawn with ::before so it is just decoration) */}
           <p
             aria-hidden="true"
-            className="mb-4 text-[clamp(90px,16vw,160px)] leading-[0.9] font-extrabold tracking-[-0.06em] text-transparent"
+            className="mb-4 text-[clamp(90px,16vw,160px)] leading-[0.9] font-extrabold tracking-[-0.06em] text-transparent before:content-['404']"
             style={{ WebkitTextStroke: "1.5px var(--gray-500)" }}
-          >
-            404
-          </p>
+          />
 
           <h1 className="text-[clamp(28px,4vw,40px)] leading-[1.1] font-extrabold tracking-[-0.03em]">
             This page doesn’t exist.

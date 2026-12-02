@@ -25,11 +25,9 @@ export const AboutPage = () => {
 
       <Block title="Runs on a free AI model">
         <div className="rounded-xl border border-white/8 border-l-(--doty) border-l-3 bg-white/4 p-5 text-sm text-(--gray-400)">
-          StackVibe uses a free model through OpenRouter, so there are usage
-          limits. When the limit is hit, generation pauses. Your finished files
-          are already saved, and you can resume later. Results can be slower or
-          less polished than paid tools, and that’s okay.
+          StackVibe uses a free model through OpenRouter, so there are usage limits. Models may also be deprecated or removed by their providers, which can temporarily interrupt generation until a replacement is configured. When usage limits are reached, generation pauses. Your finished files are already saved, and you can resume later. Results may be slower or less polished than paid tools, and that’s okay.
         </div>
+
       </Block>
 
       <Block title="Why it exists" text="To learn, in public. Each part is a chance to practice something real.">

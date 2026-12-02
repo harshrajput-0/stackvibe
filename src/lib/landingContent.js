@@ -1,26 +1,26 @@
 // All the text for the landing, About and Developer pages lives here,
 // so you can edit wording without touching the components.
 
-export const GITHUB_URL = "https://github.com/harshrajput-0/stackvibe-development";
+export const GITHUB_URL = "https://github.com/harshrajput-0/stackvibe";
 
 // Sites that were built with StackVibe. Images are in public/examples/.
 export const EXAMPLES = [
   {
     title: "Coffee shop",
     description: "A warm café site with story, menu, hours and a visit section.",
-    image: "/examples/coffee.png",
+    image: "/examples/coffee.webp",
     url: "https://stackvibe.vercel.app/e633c8ff/coffee-shop",
   },
   {
     title: "Dark portfolio",
     description: "A dark developer portfolio with projects, skills and contact.",
-    image: "/examples/portfolio.png",
+    image: "/examples/portfolio.webp",
     url: "https://stackvibe.vercel.app/e633c8ff/dark-portfolio-with-projects",
   },
   {
     title: "To-do app",
     description: "A daily planner where you add, tick, edit and clear tasks.",
-    image: "/examples/todo-app.png",
+    image: "/examples/todo-app.webp",
     url: "https://stackvibe.vercel.app/e633c8ff/todo-app",
   },
 ];
@@ -50,3 +50,6 @@ export const FAQ = [
   { q: "Can I download my site?", a: "Yes. Export the project as a ZIP, or publish it to a public link." },
   { q: "Is this a product?", a: "No, it’s a personal learning project. Features may change, and bugs are expected." },
 ];
+
+// Used for the sitemap, robots.txt and page metadata.
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://stackvibe.vercel.app";

@@ -32,7 +32,7 @@ export const Faq = () => {
               {item.q}
               <Plus
                 size={18}
-                className={`flex-none text-gray-500 transition-transform duration-300 motion-reduce:transition-none ${isOpen ? "rotate-45" : ""}`}
+                className={`flex-none text-(--gray-400) transition-transform duration-300 motion-reduce:transition-none ${isOpen ? "rotate-45" : ""}`}
               />
             </button>
 

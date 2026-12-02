@@ -39,7 +39,7 @@ export const FreeModelNote = () => {
               <span key={n} className={`h-2 flex-1 rounded-xs ${n <= 4 ? "bg-white" : "bg-white/15"}`} />
             ))}
           </div>
-          <p className="mt-2 text-xs text-gray-500">4 of 6 files done · resume anytime</p>
+          <p className="mt-2 text-xs text-(--gray-400)">4 of 6 files done · resume anytime</p>
         </div>
       </div>
     </Container>

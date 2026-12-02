@@ -33,7 +33,7 @@ export const Examples = () => {
               <div className="p-5">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[15px] font-semibold">{example.title}</h3>
-                  <ExternalLink size={15} className="text-gray-500 group-hover:text-white" />
+                  <ExternalLink size={15} className="text-(--gray-400) group-hover:text-white" />
                 </div>
                 <p className="mt-1.5 text-sm text-(--gray-400)">{example.description}</p>
               </div>

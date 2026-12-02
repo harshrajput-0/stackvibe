@@ -28,7 +28,7 @@ export const Hero = () => {
             Sign in
           </Button>
         </div>
-        <p className="mt-3.5 text-[13px] text-(--gray-500)">
+        <p className="mt-3.5 text-[13px] text-(--gray-400)">
           Free to start. No card needed.
         </p>
       </div>

@@ -38,13 +38,13 @@ export const MobileMenu = ({ links }) => {
         ))}
 
         {/* The header's Sign in button is hidden on very small screens */}
-        {/* <Link
+        <Link
           href="/sign-in"
           onClick={() => setOpen(false)}
           className="block rounded-md px-2 py-3 text-[15px] text-(--gray-400) hover:text-white min-[481px]:hidden"
         >
           Sign in
-        </Link> */}
+        </Link>
       </nav>
     </>
   );
